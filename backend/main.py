@@ -22,6 +22,7 @@ from backend.audio.subtitle_parser import parse_srt_or_vtt
 from backend.routers.search import router as search_router
 from backend.routers.media import router as media_router
 from backend.routers.system import router as system_router
+from backend.routers.translation import router as translation_router
 
 logger = get_logger("main")
 
@@ -44,6 +45,7 @@ app.add_middleware(
 app.include_router(search_router)
 app.include_router(media_router)
 app.include_router(system_router)
+app.include_router(translation_router)
 
 # Mount Static File Endpoints
 app.mount("/keyframes", StaticFiles(directory=str(KEYFRAMES_DIR)), name="keyframes")

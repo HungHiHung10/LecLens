@@ -22,7 +22,7 @@ from backend.audio.chunker import create_temporal_chunks
 from backend.core.searcher import LectureSearchEngine
 from backend.core.multimodal_indexer import enrich_chunks_with_multimodal_metadata
 from backend.evaluation.grounding_eval import evaluate_grounding_dataset, compute_temporal_iou
-from backend.config import SAMPLES_DIR
+from backend.config import SAMPLES_DIR, DEFAULT_RRF_K
 
 def run_benchmarks():
     sample_file = SAMPLES_DIR / "machine_learning_intro_vi.srt"
@@ -48,9 +48,9 @@ def run_benchmarks():
         {"name": "BM25 Only (Sparse)", "chunks": speech_only_chunks, "model": "vietnamese-sbert", "alpha": 0.0},
         {"name": "Dense Only (MiniLM-L6-v2)", "chunks": speech_only_chunks, "model": "all-MiniLM-L6-v2", "alpha": 1.0},
         {"name": "Dense Only (Vietnamese SBERT)", "chunks": speech_only_chunks, "model": "vietnamese-sbert", "alpha": 1.0},
-        {"name": "Hybrid Speech-Only (α=0.5)", "chunks": speech_only_chunks, "model": "vietnamese-sbert", "alpha": 0.5},
-        {"name": "Hybrid Speech-Only (α=0.7)", "chunks": speech_only_chunks, "model": "vietnamese-sbert", "alpha": 0.7},
-        {"name": "Multimodal Hybrid (Speech + Slide OCR, α=0.7)", "chunks": multimodal_chunks, "model": "vietnamese-sbert", "alpha": 0.7},
+        {"name": "Weighted RRF Speech-Only (α=0.5)", "chunks": speech_only_chunks, "model": "vietnamese-sbert", "alpha": 0.5},
+        {"name": "Weighted RRF Speech-Only (α=0.7)", "chunks": speech_only_chunks, "model": "vietnamese-sbert", "alpha": 0.7},
+        {"name": "Weighted RRF (Speech + Heuristic Metadata, α=0.7)", "chunks": multimodal_chunks, "model": "vietnamese-sbert", "alpha": 0.7},
     ]
 
     results_table = []
@@ -75,6 +75,9 @@ def run_benchmarks():
 
         summary = {
             "name": cfg["name"],
+            "fusion": "weighted_rrf",
+            "rrf_k": DEFAULT_RRF_K,
+            "alpha": cfg["alpha"],
             "mIoU": metrics["mIoU"],
             "R1_03": metrics["R1_iou03"],
             "R1_05": metrics["R1_iou05"],

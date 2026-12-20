@@ -1,9 +1,10 @@
 import os
 import json
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Response
+from typing import Annotated
+from fastapi import APIRouter, HTTPException, Response, Query
 from backend.config import (
-    AVAILABLE_MODELS, CACHE_DIR, SAMPLES_DIR,
+    AVAILABLE_MODELS, TRANSLATION_MODELS, CACHE_DIR, SAMPLES_DIR,
     DEFAULT_WINDOW_SECONDS, DEFAULT_STRIDE_SECONDS
 )
 from backend.schemas import GroqKeyRequest, AnnotationRequest
@@ -24,6 +25,7 @@ def get_status():
         "cpu_device": "Intel Core i5-1135G7 (CPU Optimized)",
         "active_model": current_state["model_key"],
         "available_models": AVAILABLE_MODELS,
+        "translation_models": TRANSLATION_MODELS,
         "current_video": {
             "id": current_state["video_id"],
             "title": current_state["video_title"],
@@ -102,7 +104,7 @@ def update_groq_config(req: GroqKeyRequest):
     }
 
 @router.post("/api/benchmark/run")
-def run_benchmark(top_k: int = 3, alpha: float = 0.7):
+def run_benchmark(top_k: int = 3, alpha: Annotated[float, Query(ge=0.0, le=1.0)] = 0.7):
     """
     Executes automated academic benchmark measuring mIoU, R@1, R@3, and latency.
     """

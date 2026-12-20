@@ -30,7 +30,10 @@
   - [4.2. Nhánh Âm Thanh & ASR Siêu Tốc (Audio Branch)](#42-nhánh-âm-thanh--asr-siêu-tốc-audio-branch)
   - [4.3. Động Cơ Lập Chỉ Mục & Truy Xuất Lai (Hybrid Retrieval Engine)](#43-động-cơ-lập-chỉ-mục--truy-xuất-lai-hybrid-retrieval-engine)
   - [4.4. Tổng Hợp Câu Trả Lời & Trích Dẫn Video (Grounded RAG Synthesis)](#44-tổng-hợp-câu-trả-lời--trích-dẫn-video-grounded-rag-synthesis)
-- [5. Kiến Trúc Hệ Thống & Luồng Dữ Liệu (System Architecture)](#5-kiến-trúc-hệ-thống--luồng-dữ-liệu-system-architecture)
+- [5. Kiến trúc hệ thống và luồng dữ liệu](#5-kiến-trúc-hệ-thống-và-luồng-dữ-liệu)
+  - [5.1. Nạp và lập chỉ mục bài giảng](#51-nạp-và-lập-chỉ-mục-bài-giảng)
+  - [5.2. Truy vấn và định vị đoạn video](#52-truy-vấn-và-định-vị-đoạn-video)
+  - [5.3. Trạng thái và lưu trữ](#53-trạng-thái-và-lưu-trữ)
 - [6. Báo Cáo Thực Nghiệm & Kiểm Chuẩn Học Thuật (Retrieval Benchmark)](#6-báo-cáo-thực-nghiệm--kiểm-chuẩn-học-thuật-retrieval-benchmark)
   - [6.1. Bảng So Sánh Các Chiến Lược Truy Xuất (Retrieval Comparison Matrix)](#61-bảng-so-sánh-các-chiến-lược-truy-xuất-retrieval-comparison-matrix)
   - [6.2. Nghiên Cứu Triệt Tiêu Thành Phần (Ablation Studies)](#62-nghiên-cứu-triệt-tiêu-thành-phần-ablation-studies)
@@ -135,12 +138,15 @@ Hỗ trợ kéo thả trực tiếp tệp video `.mp4`, `.webm` từ máy tính 
 ### 4.3. Động Cơ Lập Chỉ Mục & Truy Xuất Lai (Hybrid Retrieval Engine)
 - **Temporal Sliding Window** (`backend/audio/chunker.py`):  
   Phân đoạn dòng thời gian bài giảng thành các cửa sổ trượt dài **30 giây**, bước nhảy **15 giây** (độ gối 50%), đảm bảo ngữ cảnh của giảng viên không bị đứt đoạn.
-- **Hybrid Dense & Sparse Search** (`backend/core/searcher.py`):  
-  Hợp nhất điểm số theo phương pháp nội suy trọng số:
-  $$S_{\text{hybrid}}(q, d) = \alpha \cdot S_{\text{Dense}}(q, d) + (1 - \alpha) \cdot S_{\text{Sparse}}(q, d)$$
+- **Weighted Reciprocal Rank Fusion (RRF)** (`backend/core/searcher.py`)
+
+  Hợp nhất thứ hạng của dense và BM25 với hằng số $k = 60$.
+  $$S_{\text{RRF}}(q, d) = \frac{\alpha}{k + r_{\text{dense}}(d)} + \frac{1 - \alpha}{k + r_{\text{BM25}}(d)}$$
+  Mỗi nhánh xếp hạng từ 1 trên các chunk khớp. Dense lấy điểm cosine dương, BM25 lấy các chunk có token truy vấn xuất hiện. Nhánh thiếu kết quả đóng góp 0. Các điểm bằng nhau nhận thứ hạng trung bình bằng nhau.
   - *Dense Semantic*: `keepitreal/vietnamese-sbert` (768-d) hoặc `all-MiniLM-L6-v2` (384-d).
   - *Sparse Lexical*: `BM25Okapi` nắm bắt các từ khóa đặc thù, tên thuật toán và ký hiệu toán học.
-  - Hệ số cân bằng tối ưu qua thực nghiệm: $\alpha = 0.7$.
+  - Trọng số mặc định $\alpha = 0.7$ cho thứ hạng dense và $0.3$ cho thứ hạng BM25. `alpha=0` sử dụng BM25, `alpha=1` sử dụng dense.
+  - API trả `rrf_score` là điểm RRF gốc và `score = (k + 1) * rrf_score` để dùng với các điểm cộng trong RAG. `score` là điểm xếp hạng, cần được hiệu chỉnh trước khi diễn giải như xác suất đúng.
 - **Temporal Non-Maximum Suppression (NMS)**:  
   Khử trùng lặp giữa các cửa sổ trượt lân cận ($\text{IoU} \ge 0.6$), đảm bảo kết quả Top-3 bao quát các mốc nội dung khác nhau.
 - **Temporal Hedging ($\pm 3s$)**:  
@@ -156,41 +162,77 @@ Hỗ trợ kéo thả trực tiếp tệp video `.mp4`, `.webm` từ máy tính 
 
 ---
 
-## 5. Kiến Trúc Hệ Thống & Luồng Dữ Liệu (System Architecture)
+## 5. Kiến trúc hệ thống và luồng dữ liệu
+
+LecLens gồm giao diện web và backend FastAPI. Khi người dùng nạp bài giảng, backend lập chỉ mục cho từng đoạn có mốc thời gian. Mỗi câu hỏi sau đó dùng lại hai chỉ mục của bài giảng để tìm theo **ngữ nghĩa** và **từ khóa**.
+
+### 5.1. Nạp và lập chỉ mục bài giảng
 
 ```mermaid
-flowchart TD
-    subgraph INGESTION["1. ĐƯỜNG ỐNG NẠP & LẬP CHỈ MỤC ĐA PHƯƠNG THỨC"]
-        V[Video MP4 / Link YouTube] --> ASR[Groq LPU Whisper / Faster-Whisper]
-        V --> PYAV[PyAV Scene-Change Histogram Diff]
-        ASR --> SUB[Phụ Đề SRT / VTT]
-        SUB --> CHK[Sliding Window Chunker\n30s / bước nhảy 15s]
-        PYAV --> OCR[RapidOCR ONNX Runtime]
-        OCR --> ENH[Vietnamese Text Enhancer\nLọc Watermark + Ghép N-grams]
-        ENH --> SLIDE[Slide Keyframes Metadata]
-        CHK --> FUSE[Hợp Nhất Đa Phương Thức\nSpeech + Slide OCR + Keyframe]
-        SLIDE --> FUSE
-        FUSE --> VEC[SBERT Embedding Cache .npz]
-        FUSE --> BM25[BM25 Okapi Index]
-    end
+flowchart TB
+    video["Video cục bộ"]:::source
+    subs["Phụ đề SRT / VTT"]:::source
+    yt["Liên kết YouTube"]:::source
+    video -->|Thiếu phụ đề| asr["Nhận dạng giọng nói<br/>Groq Whisper hoặc Faster-Whisper"]
+    video --> frames["Trích ảnh slide · PyAV"]
+    frames --> ocr["Đọc chữ · RapidOCR"]
+    asr --> transcript["Lời giảng có mốc thời gian"]
+    subs --> transcript
+    yt -->|Lấy phụ đề| transcript
+    transcript --> chunks["Chia đoạn<br/>Cửa sổ 30 giây · Bước trượt 15 giây"]
+    chunks --> merge["Ghép lời giảng và nội dung slide<br/>theo thời gian"]:::core
+    ocr --> merge
+    merge --> dense[("Vector ngữ nghĩa<br/>SBERT hoặc MiniLM")]:::index
+    merge --> sparse[("Chỉ mục từ khóa<br/>BM25")]:::index
 
-    subgraph QUERY["2. ĐƯỜNG ỐNG TRUY XUẤT & ĐỊNH VỊ THỜI GIAN"]
-        Q[Câu Hỏi Tự Nhiên] --> QP[Query Parser & Expansion]
-        QP --> DV[Dense Vector Encoding]
-        QP --> BV[BM25 Lexical Tokenization]
-        DV --> HYB[Hybrid Fusion Ranker\nalpha = 0.7]
-        BV --> HYB
-        VEC -.-> HYB
-        BM25 -.-> HYB
-        HYB --> NMS[Temporal NMS Filter\nIoU >= 0.6]
-        NMS --> HEDGE[Temporal Hedge Expander\n+/- 3 Giây An Toàn]
-        HEDGE --> RAG[Video Grounding RAG Engine]
-        RAG --> UI[Web Studio Interface\nClick-to-Seek Video Player + Slide Preview]
-    end
-
-    style INGESTION fill:#111827,stroke:#3b82f6,stroke-width:2px,color:#fff
-    style QUERY fill:#111827,stroke:#10b981,stroke-width:2px,color:#fff
+    classDef source fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+    classDef core fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef index fill:#ccfbf1,stroke:#0d9488,color:#134e4a
 ```
+
+Mỗi đoạn lưu thời gian bắt đầu, kết thúc và lời giảng. Khi có ảnh slide, hệ thống dùng trung điểm của đoạn để chọn ảnh tương ứng. Tiêu đề, chữ OCR và lời giảng được ghép thành **một văn bản chung** cho cả hai chỉ mục. Khi thiếu chữ OCR, hệ thống dùng quy tắc để suy ra chủ đề và từ khóa từ lời giảng.
+
+### 5.2. Truy vấn và định vị đoạn video
+
+Giao diện gửi câu hỏi đến `POST /api/rag/ask`. Bộ điều phối `VideoGroundingRAG` tạo tối đa bốn phiên bản truy vấn, tính cả câu gốc. Mỗi phiên bản đi qua cùng một quy trình tìm kiếm.
+
+```mermaid
+flowchart TB
+    question["Câu hỏi của người học"]:::source
+    question --> parse["Phân tích ý định và mở rộng truy vấn"]
+    subgraph retrieval["Tìm kiếm cho từng truy vấn"]
+        dense["Xếp hạng theo ngữ nghĩa<br/>Cosine similarity"]
+        sparse["Xếp hạng theo từ khóa<br/>BM25"]
+        dense --> fusion["Hợp nhất thứ hạng · Weighted RRF<br/>k = 60 · α = 0,7"]:::core
+        sparse --> fusion
+        fusion --> nms["Lọc đoạn chồng lấn · Temporal NMS<br/>Ngưỡng IoU = 0,6"]
+    end
+    parse --> dense
+    parse --> sparse
+    nms -->|Tối đa 6 đoạn mỗi truy vấn| aggregate["Gộp kết quả và cộng điểm<br/>khớp thuật ngữ, tiêu đề và OCR"]
+    aggregate --> select["Chọn đoạn chính và xét ghép đoạn liền kề"]
+    select --> answer["Tạo câu trả lời theo mẫu<br/>và trích lời giảng"]
+    answer --> player["Hiển thị mốc thời gian, trích dẫn<br/>và ảnh slide nếu có"]:::output
+
+    classDef source fill:#f1f5f9,stroke:#94a3b8,color:#0f172a
+    classDef core fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef output fill:#ccfbf1,stroke:#0d9488,color:#134e4a
+```
+
+API `POST /api/search` cũng sử dụng quy trình tìm kiếm trong khung trên. Endpoint này nhận một truy vấn và trả trực tiếp danh sách đoạn sau Temporal NMS, kèm điểm và từ khóa khớp.
+
+**Mốc phát và mốc trích dẫn.** Trình phát dùng `start` và `end` của đoạn chính. Phản hồi RAG còn cung cấp `hedged_start` và `hedged_end` để mở rộng mỗi đầu tối đa 3 giây. Hệ thống ước lượng mốc của từng câu trích dẫn bằng cách chia đều thời lượng đoạn cho số câu.
+
+### 5.3. Trạng thái và lưu trữ
+
+| Dữ liệu | Vị trí | Cách sử dụng |
+| --- | --- | --- |
+| Bài giảng đang mở | `current_state` trong RAM | Mỗi tiến trình backend giữ một bài giảng cùng hai bộ xử lý tìm kiếm và hỏi đáp. Nạp bài mới sẽ thay thế bài đang mở trong tiến trình đó. |
+| Video tải lên | `data/uploads/` | Cung cấp tệp cho trình phát và các bước xử lý âm thanh, hình ảnh. |
+| Ảnh slide và kết quả OCR | `data/keyframes/<video_id>/` | Lưu ảnh JPEG và metadata để dùng lại khi nạp cùng video. |
+| Vector của các đoạn | `data/cache/*.npz` | Tái sử dụng embedding khi khóa mô hình và nội dung lập chỉ mục trùng khớp. |
+
+Các điểm vào trong mã nguồn gồm [khởi tạo bài giảng](backend/state.py), [lập chỉ mục đa phương thức](backend/core/multimodal_indexer.py), [xếp hạng và lọc đoạn](backend/core/searcher.py) và [điều phối hỏi đáp](backend/core/video_grounding_rag.py).
 
 ---
 
@@ -204,6 +246,8 @@ $$\text{tIoU} = \frac{|P \cap GT|}{|P \cup GT|} = \frac{\max(0, \min(p_e, g_e) -
 ---
 
 ### 6.1. Bảng So Sánh Các Chiến Lược Truy Xuất (Retrieval Comparison Matrix)
+
+Bảng này lưu kết quả của phiên bản phối điểm trước khi chuyển sang RRF. Chạy lại script ở mục 6.4 sẽ đánh giá phiên bản RRF hiện tại. Cấu hình bổ sung metadata trong script dùng tiêu đề và từ khóa suy ra từ transcript, cần thêm keyframe thực để đo đóng góp của OCR.
 
 | Phương Thức Truy Xuất | Cấu Hình / Mô Hình | mIoU | Recall@1<br>(tIoU $\ge$ 0.3) | Recall@1<br>(tIoU $\ge$ 0.5) | Recall@3<br>(tIoU $\ge$ 0.3) | Recall@3<br>(tIoU $\ge$ 0.5) | Latency p50 | Latency p90 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -354,6 +398,42 @@ python execute.py
 1. Đăng ký tài khoản miễn phí tại [Groq Cloud Console](https://console.groq.com/keys) và tạo API Key.
 2. Mở giao diện LecLens trên trình duyệt, bấm vào huy hiệu **Groq** ở góc trên bên phải màn hình.
 3. Dán API Key và bấm **Lưu & Kích Hoạt**. Hệ thống sẽ lưu trữ an toàn trong cấu hình cục bộ của bạn.
+
+### Dịch Việt–Anh và Anh–Việt (MarianNMT INT8)
+
+Hai model dịch chạy trên CPU qua CTranslate2:
+
+| Khóa API | Model | Tokenizer |
+| :--- | :--- | :--- |
+| `vi2en` | `HungNguyen29/MarianNMT-vi2en-ct2-int8` | `HungNguyen29/MarianNMT-PhoMT_vi2en` |
+| `en2vi` | `HungNguyen29/MarianNMT-en2vi-ct2-int8` | `HungNguyen29/MarianNMT-PhoMT_en2vi` |
+
+Model được tải khi có yêu cầu dịch đầu tiên và lưu trong `data/cache/huggingface/`.
+Để tải trước cả hai model cho sử dụng ngoại tuyến:
+
+```powershell
+python scripts/download_translation_models.py
+```
+
+Sau khi tải xong, có thể buộc sử dụng cache khi chạy ngoại tuyến:
+
+```powershell
+$env:HF_HUB_OFFLINE = "1"
+python execute.py
+```
+
+Các repo hiện công khai. Nếu cần xác thực, đặt `HF_TOKEN` trong biến môi trường
+của tiến trình; không đưa token vào mã nguồn. API `GET /api/translation/models`
+liệt kê model; `POST /api/translate` nhận JSON như sau:
+
+```json
+{"model_key": "vi2en", "texts": ["Học máy là gì?"]}
+```
+
+Kết quả nằm trong `translations`, giữ nguyên thứ tự đầu vào. Dùng `en2vi` cho
+chiều ngược lại. Mỗi yêu cầu nhận 1–32 đoạn; mỗi đoạn tối đa 512 token.
+Văn bản vượt giới hạn trả lỗi 422 để người gọi chia nhỏ, tránh cắt mất nội dung.
+Các model dịch được đăng ký riêng với model embedding phục vụ tìm kiếm.
 
 ### 8.5. Chạy Bộ Kiểm Thử Tự Động (Unit Tests)
 Chạy toàn bộ 10/10 bài kiểm thử tích hợp:

@@ -9,7 +9,7 @@ router = APIRouter(tags=["Search & Grounding RAG"])
 @router.post("/api/search")
 def search_lecture(req: SearchRequest):
     """
-    Executes hybrid search (Dense SBERT + Sparse BM25) with Temporal NMS across lecture moments.
+    Executes weighted RRF over dense and BM25 rankings, followed by Temporal NMS.
     """
     if not current_state["search_engine"]:
         raise HTTPException(status_code=400, detail="Chưa có bài giảng nào được tải.")

@@ -1,5 +1,5 @@
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from backend.config import (
     DEFAULT_MODEL_KEY, DEFAULT_WINDOW_SECONDS,
     DEFAULT_STRIDE_SECONDS, DEFAULT_HYBRID_ALPHA, DEFAULT_TOP_K
@@ -8,12 +8,18 @@ from backend.config import (
 class SearchRequest(BaseModel):
     query: str
     top_k: Optional[int] = DEFAULT_TOP_K
-    alpha: Optional[float] = DEFAULT_HYBRID_ALPHA
+    alpha: Optional[float] = Field(
+        default=DEFAULT_HYBRID_ALPHA, ge=0.0, le=1.0,
+        description="Dense RRF weight. BM25 uses 1 - alpha."
+    )
     model_key: Optional[str] = DEFAULT_MODEL_KEY
 
 class RagQueryRequest(BaseModel):
     query: str
-    alpha: Optional[float] = DEFAULT_HYBRID_ALPHA
+    alpha: Optional[float] = Field(
+        default=DEFAULT_HYBRID_ALPHA, ge=0.0, le=1.0,
+        description="Dense RRF weight. BM25 uses 1 - alpha."
+    )
     use_query_expansion: Optional[bool] = True
 
 class AnnotationRequest(BaseModel):
