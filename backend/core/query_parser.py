@@ -1,5 +1,5 @@
 import re
-from typing import Dict, List, Any
+from typing import Dict, Any
 
 # Technical synonyms and Vietnamese <-> English mapping for lecture grounding
 KEYWORD_SYNONYMS = {
@@ -35,9 +35,6 @@ class MultimodalQueryParser:
     - OCR / Slide keywords
     - Multi-query expansion variants
     """
-    def __init__(self):
-        pass
-
     def parse_query(self, raw_query: str) -> Dict[str, Any]:
         query_clean = raw_query.strip()
         lower_q = query_clean.lower()
@@ -63,12 +60,13 @@ class MultimodalQueryParser:
 
         # 3. Extract Technical Speech & Slide Terms
         matched_technical_terms = []
-        expanded_keywords = set()
+        expanded_keywords = []
         
         for canonical_term, variants in KEYWORD_SYNONYMS.items():
             if any(v in lower_q for v in variants):
                 matched_technical_terms.append(canonical_term)
-                expanded_keywords.update(variants)
+                expanded_keywords.extend(variants)
+        expanded_keywords = list(dict.fromkeys(expanded_keywords))
 
         # 4. Tokenization for lexical matching
         tokens = [t for t in re.sub(r'[^\w\s]', ' ', lower_q).split() if len(t) > 1]
@@ -90,7 +88,7 @@ class MultimodalQueryParser:
 
         # Variant 3: Expanded synonyms query
         if expanded_keywords:
-            variant_expanded = " ".join(list(expanded_keywords)[:5])
+            variant_expanded = " ".join(expanded_keywords[:5])
             if variant_expanded not in query_variants:
                 query_variants.append(variant_expanded)
 
@@ -100,7 +98,7 @@ class MultimodalQueryParser:
             "intent": intent,
             "visual_grounding_cues": detected_visual_cues,
             "technical_terms": matched_technical_terms,
-            "speech_terms": list(expanded_keywords) if expanded_keywords else tokens[:5],
+            "speech_terms": expanded_keywords or tokens[:5],
             "ocr_terms": matched_technical_terms,
             "query_variants": query_variants[:4] # Top 4 variants
         }

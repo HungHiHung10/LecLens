@@ -8,7 +8,6 @@ if sys.platform.startswith("win"):
 
 import re
 import os
-from pathlib import Path
 from typing import List, Dict, Optional
 from backend.audio.subtitle_parser import seconds_to_timestamp
 

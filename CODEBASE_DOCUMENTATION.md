@@ -62,16 +62,15 @@ Hệ thống có hai điểm vào chính tùy thuộc vào môi trường vận 
   - Khởi tạo BM25 Okapi từ tokenized text của toàn bộ corpus.
   - Gọi `EmbedderManager.embed_chunks` nhúng toàn bộ chunk thành ma trận vector $N \times D$.
 - **Xử lý truy vấn (Query & Grounding Pipeline):**  
-  Khi người dùng tìm kiếm (`/api/search`) hoặc hỏi đáp (`/api/grounding-rag`):
-  1. `MultimodalQueryParser` phân tích ý định, bóc tách từ khóa slide/audio, sinh biến thể câu hỏi (Query Expansion).
-  2. `LectureSearchEngine.search()` tính điểm lai:  
-     $$\text{Hybrid Score} = \alpha \cdot \text{Dense Cosine Sim} + (1 - \alpha) \cdot \text{BM25 Score}$$
-  3. `_temporal_nms` (Temporal Non-Maximum Suppression) lọc bỏ các phân đoạn chồng lấn thời gian (IoU > 0.6) để kết quả Top-K đa dạng.
-  4. `VideoGroundingRAG.answer_query` gom cụm các mốc thời gian gần nhau, nới rộng biên an toàn 4s (`Boundary Hedging`) và sinh câu trả lời có căn cứ (`_synthesize_answer`).
+  1. Với `/api/rag/ask`, `MultimodalQueryParser` tạo các biến thể câu hỏi. `/api/search` tìm trực tiếp theo câu truy vấn gốc.
+  2. `LectureSearchEngine.search()` hợp nhất thứ hạng theo Weighted RRF với $k=60$. Mỗi nhánh chỉ đóng góp khi có kết quả khớp.
+     $$S(q,d) = \frac{\alpha}{k+r_{\text{dense}}(d)} + \frac{1-\alpha}{k+r_{\text{BM25}}(d)}$$
+  3. `_temporal_nms` lọc các đoạn có IoU từ 0,6 trở lên với đoạn đã chọn trước khi tạo kết quả trả về.
+  4. `VideoGroundingRAG.answer_query` gộp kết quả, xét các đoạn gần nhau, tính biên mở rộng 3 giây và trích lời giảng kèm mốc thời gian.
 
 #### Bước 4: Tương tác tầng dữ liệu (Database / Cache / File / API bên ngoài)
 - **Tầng Cache Embedding:** `backend/core/embedder.py` tính mã băm SHA-256 từ nội dung văn bản và model key; lưu/đọc ma trận vector trực tiếp từ tệp nén `.npz` tại `data/cache/`, tránh tính toán lại.
-- **Tầng Cache Keyframe & OCR:** Lưu metadata slide vĩnh viễn trong file JSON tại `data/keyframes/{video_id}/keyframe_metadata.json`. Lần truy vấn sau phản hồi < **10ms**.
+- **Tầng Cache Keyframe & OCR:** Lưu metadata slide vĩnh viễn trong file JSON tại `data/keyframes/{video_id}/keyframes_metadata.json`. Sau khi sửa file, nạp lại bài giảng để cập nhật chỉ mục và thông tin trích dẫn.
 - **Tầng File Upload:** Lưu video và srt tải lên tại `data/uploads/`.
 - **Tầng Annotation / Benchmark:** `AnnotationManager` lưu trữ nhãn đánh giá của người dùng tại `data/annotations/user_annotations.json`.
 
@@ -98,26 +97,26 @@ sequenceDiagram
     participant BM25 as BM25Okapi Engine
 
     User->>Client: Nhập câu hỏi "Overfitting là gì?"
-    Client->>Router: POST /api/grounding-rag {"query": "...", "alpha": 0.7}
+    Client->>Router: POST /api/rag/ask {"query": "...", "alpha": 0.7}
     Router->>State: Lấy current_state.rag_pipeline
     Router->>RAG: answer_query(query, alpha=0.7, use_query_expansion=True)
     
     RAG->>Parser: parse_query(raw_query)
-    Parser-->>RAG: Trả về {intent, slide_keywords, query_variants}
+    Parser-->>RAG: Trả về {intent, technical_terms, query_variants}
     
     loop Duyệt từng biến thể query
-        RAG->>Searcher: search(variant, top_k=5, alpha=0.7)
+        RAG->>Searcher: search(variant, top_k=6, alpha=0.7)
         Searcher->>Embedder: embed_query(variant)
         Embedder-->>Searcher: Vector d chiều (Normalized)
         Searcher->>BM25: get_scores(tokenized_variant)
         BM25-->>Searcher: BM25 Raw Scores
-        Searcher->>Searcher: Tính Hybrid Fusion & chạy Temporal NMS
+        Searcher->>Searcher: Weighted RRF và Temporal NMS
         Searcher-->>RAG: Danh sách Ranked Chunks
     end
     
     RAG->>RAG: Hợp nhất điểm, gom cụm thời gian & nới biên (Boundary Hedging)
     RAG->>RAG: _synthesize_answer(...) tạo lời giải thích có căn cứ
-    RAG-->>Router: Trả về Dict {answer, grounded_segments, latency_ms}
+    RAG-->>Router: Trả về Dict {answer, primary_grounding, evidence_citations, latency_ms}
     Router-->>Client: HTTP 200 JSON Response
     Client->>Client: Render Cards, Slide Thumbnail & Highlight Timeline
     User->>Client: Click vào Slide Thumbnail / Timestamp
@@ -234,7 +233,7 @@ class AppState:
 | Tên Class / Schema | Các trường dữ liệu (Fields & Types) | Công dụng & Phạm vi sử dụng |
 | :--- | :--- | :--- |
 | `SearchRequest` | `query: str`, `top_k: int = 3`, `alpha: float = 0.7`, `model_key: Optional[str]` | Xác thực payload tìm kiếm video bài giảng thông thường qua `/api/search`. |
-| `RagQueryRequest` | `query: str`, `alpha: float = 0.7`, `use_query_expansion: bool = True` | Xác thực payload câu hỏi tự nhiên cho Video Grounding RAG qua `/api/grounding-rag`. |
+| `RagQueryRequest` | `query: str`, `alpha: float = 0.7`, `use_query_expansion: bool = True` | Xác thực payload câu hỏi tự nhiên cho Video Grounding RAG qua `/api/rag/ask`. |
 | `LoadSampleRequest` | `sample_key: str` | Xác thực yêu cầu nạp bài giảng mẫu qua `/api/load-sample`. |
 | `YouTubeLoadRequest` | `url: str`, `title: Optional[str]`, `window_size: float = 30.0`, `stride_size: float = 15.0` | Xác thực URL YouTube cần cào phụ đề và lập chỉ mục qua `/api/load-youtube`. |
 | `GroqKeyRequest` | `api_key: str` | Xác thực chuỗi API key Groq khi người dùng cập nhật qua `/api/groq-config`. |
@@ -275,7 +274,7 @@ class AppState:
 ---
 
 ### File: `backend/audio/groq_transcriber.py`
-- **Mục đích:** Tích hợp API Groq Cloud LPU chạy mô hình `whisper-large-v3` để nhận dạng giọng nói video với tốc độ siêu nhanh (~300x realtime).
+- **Mục đích:** Tích hợp API Groq Cloud LPU chạy mô hình `whisper-large-v3` để nhận dạng giọng nói video trên dịch vụ Groq.
 
 | Tên hàm / Method | Tham số (Params & Types) | Giá trị trả về (Returns) | Công dụng chi tiết & Logic xử lý | Hàm/Module phụ thuộc | Ngoại lệ có thể xảy ra |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -318,7 +317,6 @@ class AppState:
 | `_get_ocr()` | Không có | `RapidOCR` | Tải mô hình RapidOCR chạy trên ONNX Runtime CPU theo cơ chế singleton. | `rapidocr_onnxruntime.RapidOCR` | `Exception` |
 | `extract_slide_keyframes()` | `video_path: str, video_id: str, sample_interval_sec: float = 25.0, diff_threshold: float = 0.1, max_keyframes: int = 50, force_recompute: bool = False` | `List[Dict[str, Any]]` | Giải mã video theo bước nhảy thời gian, tính toán sai phân histogram độ sáng giữa các khung hình liên tiếp để phát hiện đổi slide. Chạy OCR trên từng slide mới và lưu ảnh JPEG cùng file metadata JSON. | `av.open`, `cv2.calcHist`, `_get_ocr`, `VietnameseTextEnhancer` | `RuntimeError` |
 | `get_keyframe_for_timestamp()` | `keyframes: List[Dict], timestamp_sec: float` | `Optional[Dict]` | Tìm kiếm nhị phân / tuyến tính slide keyframe đang hiển thị tại mốc thời gian `timestamp_sec`. | Không có | Không có |
-| `enrich_chunks_with_vision()` | `chunks: List[Dict], keyframes: List[Dict]` | `List[Dict]` | Gán thông tin slide (tiêu đề, keywords, URL ảnh) vào từng temporal chunk tương ứng. | `get_keyframe_for_timestamp` | Không có |
 
 ---
 
@@ -351,8 +349,7 @@ class AppState:
 
 | Tên hàm / Method | Tham số (Params & Types) | Giá trị trả về (Returns) | Công dụng chi tiết & Logic xử lý | Hàm/Module phụ thuộc | Ngoại lệ có thể xảy ra |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `infer_topic_and_slide_metadata()` | `text: str` | `Dict[str, str]` | Hàm heuristics dự đoán chủ đề học thuật và từ khóa slide dựa trên các thuật ngữ Machine Learning / Khoa học xuất hiện trong văn bản. | `str.lower` | Không có |
-| `enrich_chunks_with_multimodal_metadata()` | `chunks: List[Dict], keyframes: Optional[List[Dict]] = None, hedge_padding_seconds: float = 4.0` | `List[Dict]` | Gộp nội dung slide và lời nói thành `semantic_metadata_text`, tính toán mốc mở rộng biên an toàn `hedged_start` và `hedged_end`. | `infer_topic_and_slide_metadata`, `seconds_to_timestamp` | Không có |
+| `enrich_chunks_with_multimodal_metadata()` | `chunks: List[Dict], keyframes: Optional[List[Dict]] = None` | `List[Dict]` | Ghép tiêu đề và nội dung OCR với lời giảng. Giữ nguyên lời giảng khi thiếu dữ liệu slide. | `get_keyframe_for_timestamp` | Không có |
 
 ---
 
@@ -364,8 +361,8 @@ class AppState:
 | `tokenize_text()` | `text: str` | `List[str]` | Tách từ văn bản cho BM25, làm sạch ký tự đặc biệt, xử lý cả âm tiết tiếng Việt và từ tiếng Anh. | `re.sub` | Không có |
 | `LectureSearchEngine.__init__()` | `chunks: List[Dict], model_key: str = "vietnamese-sbert"` | `None` | Khởi tạo động cơ tìm kiếm và gọi `_initialize_index()`. | `_initialize_index` | Không có |
 | `_initialize_index()` | Không có | `None` | Tạo chỉ mục `BM25Okapi` từ corpus văn bản và gọi `embedder_manager.embed_chunks` để nạp ma trận vector nhúng. | `tokenize_text`, `BM25Okapi`, `EmbedderManager.embed_chunks` | `Exception` |
-| `_temporal_nms()` | `candidates: List[Dict], iou_threshold: float = 0.6, top_k: int = 3` | `List[Dict]` | Thuật toán Non-Maximum Suppression 1D theo thời gian: lọc bỏ các phân đoạn có độ trùng thời gian (Temporal IoU) > 0.6 với các phân đoạn điểm cao hơn để đa dạng hóa kết quả Top-K. | `compute_temporal_iou` | Không có |
-| `search()` | `query: str, top_k: int = 3, alpha: float = 0.7` | `List[Dict]` | Thực thi tìm kiếm lai: tính Dense Sim qua tích vô hướng vector, tính Sparse Score qua BM25, chuẩn hóa Min-Max, kết hợp theo hệ số $\alpha$ và chạy `_temporal_nms`. | `embedder_manager.embed_query`, `BM25Okapi.get_scores`, `_temporal_nms` | `RuntimeError` |
+| `_temporal_nms()` | `ranked_indices: np.ndarray, top_k: int, iou_threshold: float = 0.6` | `List[int]` | Chọn các chỉ số đoạn theo thứ hạng và ngưỡng IoU. | `compute_temporal_iou` | Không có |
+| `search()` | `query: str, top_k: int = 3, alpha: float = 0.7` | `List[Dict]` | Hợp nhất thứ hạng bằng Weighted RRF, sau đó lọc trùng theo thời gian. | `embedder_manager.embed_query`, `BM25Okapi.get_scores`, `_temporal_nms` | `ValueError` |
 
 ---
 
@@ -375,7 +372,7 @@ class AppState:
 | Tên hàm / Method | Tham số (Params & Types) | Giá trị trả về (Returns) | Công dụng chi tiết & Logic xử lý | Hàm/Module phụ thuộc | Ngoại lệ có thể xảy ra |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `VideoGroundingRAG.__init__()` | `search_engine: LectureSearchEngine, enriched_chunks: List[Dict]` | `None` | Lưu trữ engine tìm kiếm và ánh xạ tra cứu nhanh chunk theo ID (`chunk_map`). | Không có | Không có |
-| `_synthesize_answer()` | `query: str, intent: str, grounded_text: str, start_str: str, end_str: str, slide_title: str, sentences: List[str]` | `str` | Tạo câu văn giải thích mạch lạc, tóm tắt nội dung trọng tâm trả lời cho câu hỏi của người dùng và đính kèm chỉ dẫn thời gian. | `re.split` | Không có |
+| `_synthesize_answer()` | `intent: str, start_str: str, end_str: str, slide_title: str, sentences: List[str]` | `str` | Ghép mốc thời gian, tiêu đề slide nếu có và tối đa ba câu trích dẫn. | Không có | Không có |
 | `answer_query()` | `query: str, alpha: float = 0.7, use_query_expansion: bool = True` | `Dict[str, Any]` | Toàn bộ quy trình Grounding RAG: Phân tích query $\rightarrow$ Truy vấn đa biến thể $\rightarrow$ Hợp nhất điểm số $\rightarrow$ Gom cụm mốc thời gian $\rightarrow$ Sinh câu trả lời tổng hợp kèm metadata. | `MultimodalQueryParser.parse_query`, `LectureSearchEngine.search`, `_synthesize_answer` | `Exception` |
 
 ---
@@ -399,7 +396,7 @@ class AppState:
 
 | Tên hàm / Method | Tham số (Params & Types) | Giá trị trả về (Returns) | Công dụng chi tiết & Logic xử lý | Hàm/Module phụ thuộc | Ngoại lệ có thể xảy ra |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `compute_temporal_iou()` | `pred_interval: Tuple[float, float], gt_interval: Tuple[float, float]` | `float` | Tính tỷ lệ phần giao trên phần hợp (Temporal Intersection-over-Union) giữa khoảng thời gian dự đoán và ground-truth. | `max`, `min` | Không có |
+| `compute_temporal_iou()` | `pred_interval: Tuple[float, float], gt_interval: Tuple[float, float]` | `float` | Hàm dùng chung từ `backend/core/temporal.py` tính tỷ lệ phần giao trên phần hợp giữa khoảng thời gian dự đoán và ground-truth. | `max`, `min` | Không có |
 | `evaluate_grounding_dataset()` | `search_engine: LectureSearchEngine, benchmark_items: List[Dict], top_k: int = 3, alpha: float = 0.7` | `Dict` | Chạy toàn bộ câu hỏi trong bộ benchmark qua engine tìm kiếm, tính các chỉ số học thuật: Mean IoU, Recall@1 (IoU $\ge$ 0.3/0.5), Recall@3, và thời gian đáp ứng trung bình. | `LectureSearchEngine.search`, `compute_temporal_iou` | `Exception` |
 
 ---
@@ -457,7 +454,7 @@ class AppState:
 | `seekTo()` | `seconds: number` | `void` | Điều khiển video player tua chính xác đến thời điểm `seconds` và tự động phát video. | `HTMLVideoElement.currentTime` |
 | `updateTimeDisplay()` | Không có | `void` | Cập nhật nhãn thời gian hiện tại / tổng thời lượng trên thanh điều khiển video. | `formatTime` |
 | `startClock()` | Không có | `void` | Khởi chạy timer đồng bộ thanh tiến trình phát video theo thời gian thực (`timeupdate`). | `seekTo`, `updateTimeDisplay` |
-| `searchVideo()` | `queryText: string` | `Promise<void>` | Gửi yêu cầu tìm kiếm tới `/api/grounding-rag` hoặc `/api/search`, quản lý trạng thái loading và gọi `renderResults`. | `fetch`, `renderResults`, `showToast` |
+| `searchVideo()` | `queryText: string` | `Promise<void>` | Gửi yêu cầu tìm kiếm tới `/api/rag/ask` hoặc `/api/search`, quản lý trạng thái loading và gọi `renderResults`. | `fetch`, `renderResults`, `showToast` |
 | `renderResults()` | `data: object` | `void` | Duyệt danh sách kết quả trả về từ backend, sinh mã HTML hiển thị thẻ câu trả lời tổng hợp, danh sách bằng chứng, thumbnail slide và gắn sự kiện click-to-seek. | `seekTo`, `formatTime` |
 | `highlightTimeline()` | `pg: object` | `void` | Vẽ dải màu highlight trên thanh timeline của video đại diện cho khoảng thời gian bài giảng đang được định vị. | DOM elements |
 | `loadLecture()` | Không có | `Promise<void>` | Gửi yêu cầu tới `/api/load-sample` để tải bài giảng được chọn trong dropdown menu. | `fetch`, `showStageLoading` |

@@ -10,9 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="#6-báo-cáo-thực-nghiệm--kiểm-chuẩn-học-thuật-retrieval-benchmark"><img src="https://img.shields.io/badge/mIoU-0.4239-2ea44f?style=flat-square" alt="mIoU"></a>
-  <a href="#6-báo-cáo-thực-nghiệm--kiểm-chuẩn-học-thuật-retrieval-benchmark"><img src="https://img.shields.io/badge/Recall@3-96.67%25-0969da?style=flat-square" alt="Recall@3"></a>
-  <a href="#42-nhánh-âm-thanh--asr-siêu-tốc-audio-branch"><img src="https://img.shields.io/badge/Groq%20LPU-~300x%20Realtime-bc4c00?style=flat-square" alt="Groq LPU"></a>
+  <a href="#6-báo-cáo-thực-nghiệm--kiểm-chuẩn-học-thuật-retrieval-benchmark"><img src="https://img.shields.io/badge/RRF%20mIoU-0.3379-2ea44f?style=flat-square" alt="mIoU"></a>
+  <a href="#6-báo-cáo-thực-nghiệm--kiểm-chuẩn-học-thuật-retrieval-benchmark"><img src="https://img.shields.io/badge/RRF%20R@3%20IoU%200.3-93.33%25-0969da?style=flat-square" alt="Recall@3"></a>
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square" alt="Python Version"></a>
   <a href="#8-hướng-dẫn-cài-đặt--khởi-chạy-quickstart"><img src="https://img.shields.io/badge/ONNX%20Runtime-CPU%20Optimized-8250df?style=flat-square" alt="ONNX Runtime"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-gray?style=flat-square" alt="License"></a>
@@ -69,7 +68,6 @@ LecLens (Lecture Lens) là hệ thống **Multimodal Temporal Video Grounding St
 | :--- | :---: | :---: | :---: | :---: |
 | **Định vị thời gian (tIoU)** | Không hỗ trợ | Hạn chế (cắt thô theo dòng) | Xấp xỉ (dễ lệch mốc giây) | **Chính xác (Sliding Window + NMS)** |
 | **Nhận diện nội dung Slide (OCR)** | Không hỗ trợ | Không hỗ trợ | Có hỗ trợ | **RapidOCR ONNX + Text Enhancer** |
-| **Tốc độ ASR video 1 tiếng** | Phụ thuộc phụ đề có sẵn | 10–20 phút (Whisper CPU) | Phụ thuộc thời gian tải lên cloud | **5–8 giây (Groq LPU ~300x realtime)** |
 | **Khả năng chạy trên CPU Laptop** | Không áp dụng (Cloud) | Nặng nề | Yêu cầu kết nối Cloud | **Hoàn toàn tối ưu trên CPU i5** |
 | **Chi phí vận hành API** | Miễn phí | Miễn phí | Chi phí cao theo phút video | **0 VNĐ (ONNX CPU + Groq Free Tier)** |
 | **Độ trễ truy vấn (Query Latency)** | N/A | ~500ms | 3,000 – 10,000ms | **~75ms (Sub-100ms real-time)** |
@@ -119,13 +117,13 @@ Hỗ trợ kéo thả trực tiếp tệp video `.mp4`, `.webm` từ máy tính 
   - Sửa lỗi ký tự OCR đặc thù: `d6` $\rightarrow$ `đồ`, `lurong` $\rightarrow$ `lượng`, `nudc` $\rightarrow$ `nước`.
   - Bộ lọc Watermark: Tự động loại bỏ watermark đài truyền hình hoặc đơn vị phát hành (`THANHNIEN`, `SIU`, `CHUONGTRINHONTHITHPT`) nhằm bảo toàn tiêu đề học thuật chính xác.
 - **Disk Caching Metadata**:  
-  Dữ liệu slide và OCR được lưu trữ tại `data/keyframes/{video_id}/`, cho phép nạp lại tức thì (< 10ms) ở các phiên làm việc tiếp theo.
+  Dữ liệu slide và OCR được lưu trữ tại `data/keyframes/{video_id}/`, để dùng lại khi nạp bài giảng. Sau khi chỉnh sửa metadata trên đĩa, cần nạp lại bài giảng để cập nhật chỉ mục.
 
 ---
 
 ### 4.2. Nhánh Âm Thanh & ASR Siêu Tốc (Audio Branch)
 - **Groq Cloud LPU Whisper (`whisper-large-v3`)** (`backend/audio/groq_transcriber.py`):  
-  Khai thác kiến trúc LPU (Language Processing Unit) chuyên dụng của Groq Cloud để nhận dạng giọng nói toàn bộ bài giảng 80–120 phút chỉ trong **5–8 giây** (~300x realtime), hoàn toàn tương thích với gói Groq Free Tier.
+  Khi có API key, hệ thống có thể dùng Groq Whisper. Thời gian xử lý phụ thuộc vào độ dài âm thanh, tốc độ tải lên và thời gian phản hồi của dịch vụ.
 - **Forced Vietnamese Prompting**:  
   Định hướng mô hình nhận diện chuẩn xác tiếng Việt có dấu kèm bộ từ điển thuật ngữ chuyên ngành (Machine Learning, Deep Learning, Transformer, Backpropagation, v.v.).
 - **CPU Faster-Whisper Fallback** (`backend/audio/audio_transcriber.py`):  
@@ -146,11 +144,12 @@ Hỗ trợ kéo thả trực tiếp tệp video `.mp4`, `.webm` từ máy tính 
   - *Dense Semantic*: `keepitreal/vietnamese-sbert` (768-d) hoặc `all-MiniLM-L6-v2` (384-d).
   - *Sparse Lexical*: `BM25Okapi` nắm bắt các từ khóa đặc thù, tên thuật toán và ký hiệu toán học.
   - Trọng số mặc định $\alpha = 0.7$ cho thứ hạng dense và $0.3$ cho thứ hạng BM25. `alpha=0` sử dụng BM25, `alpha=1` sử dụng dense.
+  - Khi truy vấn, hệ thống bỏ qua bước chấm điểm của nhánh có trọng số bằng 0 và trả 0 cho trường điểm tương ứng. Khi nạp bài giảng, hệ thống vẫn lập cả hai chỉ mục.
   - API trả `rrf_score` là điểm RRF gốc và `score = (k + 1) * rrf_score` để dùng với các điểm cộng trong RAG. `score` là điểm xếp hạng, cần được hiệu chỉnh trước khi diễn giải như xác suất đúng.
 - **Temporal Non-Maximum Suppression (NMS)**:  
   Khử trùng lặp giữa các cửa sổ trượt lân cận ($\text{IoU} \ge 0.6$), đảm bảo kết quả Top-3 bao quát các mốc nội dung khác nhau.
 - **Temporal Hedging ($\pm 3s$)**:  
-  Mở rộng biên phát video thêm 3 giây ở hai đầu, tránh tình trạng bị ngắt câu khi diễn giả bắt đầu hoặc kết thúc ý diễn giải.
+  API hỏi đáp trả thêm mốc mở rộng 3 giây ở hai đầu. Mốc bắt đầu sớm nhất là 0.
 
 ---
 
@@ -190,7 +189,7 @@ flowchart TB
     classDef index fill:#ccfbf1,stroke:#0d9488,color:#134e4a
 ```
 
-Mỗi đoạn lưu thời gian bắt đầu, kết thúc và lời giảng. Khi có ảnh slide, hệ thống dùng trung điểm của đoạn để chọn ảnh tương ứng. Tiêu đề, chữ OCR và lời giảng được ghép thành **một văn bản chung** cho cả hai chỉ mục. Khi thiếu chữ OCR, hệ thống dùng quy tắc để suy ra chủ đề và từ khóa từ lời giảng.
+Mỗi đoạn lưu thời gian bắt đầu, kết thúc và lời giảng. Khi có ảnh slide, hệ thống dùng trung điểm của đoạn để chọn ảnh tương ứng. Tiêu đề, chữ OCR và lời giảng được ghép thành **một văn bản chung** cho cả hai chỉ mục. Nếu thiếu văn bản OCR, hệ thống dùng từ khóa đã lưu cho slide nếu có. Khi thiếu cả tiêu đề, chữ và từ khóa slide, hai chỉ mục chỉ dùng lời giảng.
 
 ### 5.2. Truy vấn và định vị đoạn video
 
@@ -238,7 +237,7 @@ Các điểm vào trong mã nguồn gồm [khởi tạo bài giảng](backend/st
 
 ## 6. Báo Cáo Thực Nghiệm & Kiểm Chuẩn Học Thuật (Retrieval Benchmark)
 
-Bộ thực nghiệm kiểm chuẩn được thực hiện tự động trên tập dữ liệu chuẩn **30 câu hỏi chuyên sâu về Học Máy / Trí Tuệ Nhân Tạo** (`data/samples/benchmark_ground_truth.json`), chạy trực tiếp trên máy tính xách tay cá nhân **Intel Core i5-1135G7 (12GB RAM, không GPU rời)**.
+Bộ mẫu gồm **30 câu hỏi** trong [benchmark_ground_truth.json](data/samples/benchmark_ground_truth.json) và **29 đoạn** từ [một bài giảng tiếng Việt](data/samples/machine_learning_intro_vi.srt). Mỗi truy vấn tìm các khoảng thời gian trong cùng bài giảng. Phép đo chỉ đánh giá tìm kiếm trên phụ đề sau Temporal NMS. OCR, bước tổng hợp RAG và sai số nhận dạng tiếng nói chưa được đánh giá riêng.
 
 Độ chính xác định vị thời gian 1D được đo đạc qua chỉ số **Temporal Intersection over Union (tIoU)**:
 $$\text{tIoU} = \frac{|P \cap GT|}{|P \cup GT|} = \frac{\max(0, \min(p_e, g_e) - \max(p_s, g_s))}{(p_e - p_s) + (g_e - g_s) - \text{Inter}}$$
@@ -247,21 +246,17 @@ $$\text{tIoU} = \frac{|P \cap GT|}{|P \cup GT|} = \frac{\max(0, \min(p_e, g_e) -
 
 ### 6.1. Bảng So Sánh Các Chiến Lược Truy Xuất (Retrieval Comparison Matrix)
 
-Bảng này lưu kết quả của phiên bản phối điểm trước khi chuyển sang RRF. Chạy lại script ở mục 6.4 sẽ đánh giá phiên bản RRF hiện tại. Cấu hình bổ sung metadata trong script dùng tiêu đề và từ khóa suy ra từ transcript, cần thêm keyframe thực để đo đóng góp của OCR.
+[Kết quả lần chạy trên CPU](data/benchmark_comparison_report.json) gồm 5 cấu hình. Độ trễ tính từ lúc gọi hàm tìm kiếm đến khi nhận danh sách đoạn sau khi khởi động mô hình. Thời gian nạp bài giảng và lập chỉ mục được loại khỏi phép đo.
 
 | Phương Thức Truy Xuất | Cấu Hình / Mô Hình | mIoU | Recall@1<br>(tIoU $\ge$ 0.3) | Recall@1<br>(tIoU $\ge$ 0.5) | Recall@3<br>(tIoU $\ge$ 0.3) | Recall@3<br>(tIoU $\ge$ 0.5) | Latency p50 | Latency p90 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BM25 Only** (Sparse) | `BM25Okapi` ($\alpha = 0.0$) | 0.4142 | 90.00% | 23.33% | 96.67% | 26.67% | 92.0 ms | 151.8 ms |
-| **Dense Only (English)** | `all-MiniLM-L6-v2` (384-d) | 0.3140 | 70.00% | 20.00% | 90.00% | 26.67% | **17.9 ms** | **20.5 ms** |
-| **Dense Only (Vietnamese)** | `keepitreal/vietnamese-sbert` (768-d) | 0.3276 | 70.00% | 20.00% | 90.00% | 26.67% | 74.3 ms | 86.6 ms |
-| **Hybrid Retrieval ($\alpha = 0.5$)** | SBERT + BM25 (Cân bằng) | **0.4239** | **90.00%** | **26.67%** | **96.67%** | **26.67%** | 78.6 ms | 124.0 ms |
-| **Hybrid Retrieval ($\alpha = 0.7$)** | SBERT + BM25 (**Mặc định**) | **0.4234** | **90.00%** | **26.67%** | **96.67%** | **26.67%** | 75.1 ms | 90.6 ms |
-| **Multimodal Hybrid** | Speech ASR + Slide Keyframe OCR | 0.3726 | 76.67% | 23.33% | 93.33% | 26.67% | 71.6 ms | 138.4 ms |
+| BM25 | BM25Okapi | 0.4142 | 90.00% | 23.33% | 96.67% | 26.67% | 0.31 ms | 0.35 ms |
+| MiniLM-L6-v2 | all-MiniLM-L6-v2 | 0.3140 | 70.00% | 20.00% | 90.00% | 26.67% | 13.66 ms | 15.07 ms |
+| Vietnamese SBERT | keepitreal/vietnamese-sbert | 0.3276 | 70.00% | 20.00% | 90.00% | 26.67% | 75.40 ms | 95.22 ms |
+| Weighted RRF (α = 0,5) | Vietnamese SBERT + BM25 | 0.3942 | 86.67% | 23.33% | 93.33% | 26.67% | 65.42 ms | 83.59 ms |
+| **Weighted RRF (α = 0,7, mặc định)** | Vietnamese SBERT + BM25 | 0.3379 | 73.33% | 20.00% | 93.33% | 26.67% | 59.88 ms | 79.69 ms |
 
-> [!NOTE]
-> **Nhận định chuyên sâu từ thực nghiệm:**
-> 1. **Hiệu quả của mô hình Hybrid**: Truy xuất Dense thuần túy đạt mIoU 0.3276. Khi kết hợp với BM25 ($\alpha = 0.7$), mIoU tăng lên **0.4234 (+29.2%)** và đưa **Recall@3 lên 96.67%** (29/30 câu hỏi tìm thấy chính xác phân đoạn bài giảng trong Top-3).
-> 2. **Vai trò của BM25 đối với thuật ngữ kỹ thuật**: Với các câu hỏi chứa thuật ngữ học thuật (*"Overfitting", "Gradient Descent", "Dropout", "Cross-Entropy"*), BM25 đóng vai trò điểm neo từ vựng chính xác. Dense vector giải quyết các trường hợp diễn đạt ngữ nghĩa tự nhiên.
+BM25 đạt mIoU cao nhất trên bộ mẫu này. Ở ngưỡng tIoU 0,5, cả 5 cấu hình đều tìm được đoạn phù hợp trong Top 3 cho **8/30 câu hỏi**. Cần thêm bài giảng và câu hỏi để đánh giá khả năng khái quát.
 
 ---
 
@@ -271,26 +266,23 @@ Bảng này lưu kết quả của phiên bản phối điểm trước khi chuy
 | :--- | :---: | :--- |
 | **Temporal NMS ($\text{IoU} \ge 0.6$)** | Đa dạng hóa Top-3 | Khử trùng lặp giữa các cửa sổ trượt gối đầu 15s. Tránh tình trạng Top-3 chỉ xoay quanh cùng một khoảng thời gian hẹp. |
 | **Vietnamese Text Enhancer (OCR)** | Chuẩn hóa thuật ngữ | Phục hồi dấu thanh chính xác (`d6` $\rightarrow$ `đồ`, `sanluong` $\rightarrow$ `sản lượng`), loại bỏ nhiễu watermark nhà đài. |
-| **Temporal Hedging ($\pm 3s$)** | Trải nghiệm phát video | Mở rộng biên an toàn 3 giây hai đầu, loại bỏ hiện tượng bị ngắt câu khi diễn giả đang mở đầu hoặc kết luận vấn đề. |
-| **Groq Cloud Whisper LPU vs CPU** | Tốc độ ASR ~300x realtime | Giảm thời gian trích xuất âm thanh từ 4–8 phút (chạy CPU) xuống còn **5–8 giây** (Groq LPU), giải phóng 100% tài nguyên CPU cho người dùng. |
+| **Temporal Hedging ($\pm 3s$)** | Trải nghiệm phát video | Cung cấp mốc tùy chọn cho trình phát để lấy thêm ngữ cảnh. |
 
 ---
 
 ### 6.3. Phân Tích Kỹ Thuật: Đánh Giá Cross-Encoder Reranker Trên CPU
 
-Trong nhiều hệ thống RAG văn bản, Cross-Encoder Reranker thường được thêm vào sau bước retrieval. Tuy nhiên, qua thử nghiệm thực tế trên phần cứng CPU laptop (Intel Core i5):
-1. **Độ trễ cao**: Mô hình Cross-Encoder tiếng Việt chạy trên CPU tiêu tốn từ **3,000 ms đến 6,800 ms** cho mỗi lượt truy vấn, không đáp ứng được yêu cầu tương tác thời gian thực (< 100ms).
-2. **Hiệu quả biên**: Kiến trúc **Hybrid (SBERT + BM25) + Temporal NMS** của LecLens đã đạt **Recall@3 = 96.67%** với độ trễ chỉ **~75 ms**. Do đó, hệ thống quyết định không tích hợp Cross-Encoder trên CPU để duy trì độ phản hồi tức thì.
+LecLens hiện không dùng Cross-Encoder. Sau Weighted RRF và Temporal NMS, nhánh hỏi đáp cộng điểm theo mức độ khớp thuật ngữ, tiêu đề và chữ OCR. Benchmark ở mục 6.1 kết thúc trước bước cộng điểm này.
 
 ---
 
 ### 6.4. Hướng Dẫn Tái Tạo Benchmark
 
-Có thể thực thi lại toàn bộ bảng so sánh thực nghiệm trên thiết bị bằng lệnh:
+Chạy lại năm cấu hình trên cùng bộ mẫu bằng lệnh sau.
 ```powershell
 python scripts/run_retrieval_comparison.py
 ```
-> Báo cáo chi tiết từng truy vấn và phân vị độ trễ (p50, p90) được lưu tại `data/benchmark_comparison_report.json`.
+> Báo cáo tổng hợp theo cấu hình và phân vị độ trễ (p50, p90) được lưu tại `data/benchmark_comparison_report.json`.
 
 ---
 
@@ -299,10 +291,11 @@ python scripts/run_retrieval_comparison.py
 Dự án được tổ chức theo kiến trúc **FastAPI Enterprise Architecture** phân tách rõ ràng trách nhiệm (*Separation of Concerns*):
 
 ```
-a:/LecLens/
+LecLens/
 ├── backend/                     # API Backend & Động cơ AI (Modularized Architecture)
 │   ├── core/                    # AI Core: Search, Embedding, Multimodal Indexing, Grounding RAG
 │   │   ├── searcher.py          # Hybrid Search Engine (Vector + BM25 + Temporal NMS)
+│   │   ├── temporal.py          # Tính tIoU cho NMS và benchmark
 │   │   ├── embedder.py          # Quản lý Text Embedding & Disk Caching (.npz)
 │   │   ├── multimodal_indexer.py# Hợp nhất đa phương thức (Speech + Slide OCR + Keyframe)
 │   │   ├── video_grounding_rag.py# RAG Grounding Synthesis & Evidence Citations
@@ -314,7 +307,7 @@ a:/LecLens/
 │   │   ├── chunker.py           # Cắt cửa sổ trượt thời gian (Sliding Window 30s/15s)
 │   │   ├── subtitle_parser.py   # Phân tích cú pháp phụ đề (.srt, .vtt)
 │   │   ├── audio_transcriber.py # Trích xuất âm thanh, YouTube & Faster-Whisper CPU
-│   │   └── groq_transcriber.py  # Groq Cloud LPU Whisper siêu tốc (~300x realtime)
+│   │   └── groq_transcriber.py  # Nhận dạng tiếng nói qua Groq Whisper
 │   ├── evaluation/              # Đánh giá & Benchmark học thuật
 │   │   ├── grounding_eval.py    # Đo lường mIoU, Recall@k benchmark học thuật
 │   │   └── annotation_manager.py# Quản lý gán nhãn và xuất dataset CSV
@@ -394,7 +387,7 @@ python execute.py
 > 3. Tự động mở trình duyệt web mặc định trỏ tới `http://127.0.0.1:8000`.
 
 ### 8.4. Cấu Hình Groq Whisper Siêu Tốc (Khuyên Dùng)
-Để đạt tốc độ nhận dạng giọng nói ~300x realtime (xử lý video 1 tiếng trong khoảng 5 giây):
+Để sử dụng Groq Whisper cho video tải lên, thực hiện các bước sau.
 1. Đăng ký tài khoản miễn phí tại [Groq Cloud Console](https://console.groq.com/keys) và tạo API Key.
 2. Mở giao diện LecLens trên trình duyệt, bấm vào huy hiệu **Groq** ở góc trên bên phải màn hình.
 3. Dán API Key và bấm **Lưu & Kích Hoạt**. Hệ thống sẽ lưu trữ an toàn trong cấu hình cục bộ của bạn.
@@ -436,12 +429,14 @@ Văn bản vượt giới hạn trả lỗi 422 để người gọi chia nhỏ,
 Các model dịch được đăng ký riêng với model embedding phục vụ tìm kiếm.
 
 ### 8.5. Chạy Bộ Kiểm Thử Tự Động (Unit Tests)
-Chạy toàn bộ 10/10 bài kiểm thử tích hợp:
+Chạy bộ kiểm thử bằng lệnh sau.
 ```powershell
 python -m unittest discover tests
 ```
 
 ---
+
+Để xem trước kết quả chuẩn hóa OCR từ cache, chạy `python scripts/test_pipeline.py <video_id>`. Lệnh `python scripts/update_metadata.py <video_id>` ghi lại tiêu đề và từ khóa cho bài giảng đã chọn. Nạp lại bài giảng để cập nhật kết quả tìm kiếm.
 
 ## 9. Đặc Tả RESTful API (API Specification)
 
@@ -450,16 +445,16 @@ Khi ứng dụng đang chạy, có thể truy cập tài liệu tương tác Swa
 
 | Method | Đường Dẫn Endpoint | Mô Tả Chức Năng | Tham Số Chính |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/search` | Tìm kiếm và định vị phân đoạn video | `query`, `top_k`, `alpha`, `use_multimodal` |
-| `POST` | `/api/rag/ask` | Video Grounding RAG: Trả lời kèm trích dẫn | `query`, `top_k` |
+| `POST` | `/api/search` | Tìm kiếm và định vị phân đoạn video | `query`, `top_k`, `alpha` |
+| `POST` | `/api/rag/ask` | Video Grounding RAG: Trả lời kèm trích dẫn | `query`, `alpha`, `use_query_expansion` |
 | `GET` | `/api/samples` | Danh sách video bài giảng mẫu có sẵn | Không |
-| `POST` | `/api/load-sample` | Nạp và lập chỉ mục video mẫu | `sample_id` |
-| `POST` | `/api/upload` | Tải lên video mới (`.mp4`, `.webm`) | `file` (Multipart FormData) |
-| `POST` | `/api/youtube` | Nạp video và bóc tách phụ đề từ YouTube | `url` |
-| `GET` | `/api/video/{video_id}` | Streaming video bài giảng hỗ trợ byte-range | `video_id` |
+| `POST` | `/api/load-sample` | Nạp và lập chỉ mục video mẫu | `sample_key` |
+| `POST` | `/api/upload` | Tải lên video mới (`.mp4`, `.webm`) | `video_file`, `subtitle_file` (Multipart FormData) |
+| `POST` | `/api/youtube/load` | Nạp video và bóc tách phụ đề từ YouTube | `url` |
+| `GET` | `/api/video-stream/{video_id}` | Streaming video bài giảng hỗ trợ byte-range | `video_id` |
 | `GET` | `/api/status` | Kiểm tra tình trạng nạp video và số lượng chunk | Không |
-| `POST` | `/api/groq/save` | Lưu và xác thực Groq API Key | `api_key` |
-| `GET` | `/api/benchmark` | Lấy dữ liệu 30 câu hỏi ground truth kiểm chuẩn | Không |
+| `POST` | `/api/groq/config` | Lưu Groq API Key | `api_key` |
+| `POST` | `/api/benchmark/run` | Chạy benchmark trên bộ câu hỏi mẫu | `top_k`, `alpha` |
 
 ---
 

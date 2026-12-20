@@ -6,8 +6,6 @@ if sys.platform.startswith("win"):
     except Exception:
         pass
 
-import os
-from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles

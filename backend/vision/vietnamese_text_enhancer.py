@@ -1,6 +1,6 @@
 import re
 from pathlib import Path
-from typing import List, Dict, Set, Optional
+from typing import List, Dict, Set
 
 def remove_accents(s: str) -> str:
     """Removes Vietnamese tone marks and accents for robust key mapping."""

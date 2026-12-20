@@ -1,10 +1,7 @@
 import time
-import json
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 from collections import defaultdict
-import numpy as np
 
-from backend.config import KEYFRAMES_DIR
 from backend.core.query_parser import query_parser
 from backend.core.searcher import LectureSearchEngine
 from backend.audio.subtitle_parser import seconds_to_timestamp
@@ -19,7 +16,6 @@ class VideoGroundingRAG:
     """
     def __init__(self, search_engine: LectureSearchEngine, enriched_chunks: List[Dict]):
         self.search_engine = search_engine
-        self.chunks = enriched_chunks
         self.chunk_map = {c["chunk_id"]: c for c in enriched_chunks}
 
     def answer_query(
@@ -39,20 +35,12 @@ class VideoGroundingRAG:
         variant_weights = [0.7] + [0.3 / max(1, len(variants) - 1)] * (len(variants) - 1)
         
         aggregated_scores = defaultdict(float)
-        variant_hit_counts = defaultdict(int)
-        raw_results_by_variant = {}
-
-        for v_idx, v_text in enumerate(variants):
-            w = variant_weights[v_idx]
-            v_results = self.search_engine.search(v_text, top_k=6, alpha=alpha)
-            raw_results_by_variant[v_text] = v_results
-            for r in v_results:
-                cid = r["chunk_id"]
-                aggregated_scores[cid] += w * r["score"]
-                variant_hit_counts[cid] += 1
+        for variant, weight in zip(variants, variant_weights):
+            for result in self.search_engine.search(variant, top_k=6, alpha=alpha):
+                aggregated_scores[result["chunk_id"]] += weight * result["score"]
 
         # 3. Add Multimodal Metadata & Term Alignment Bonuses (inspired by AIC2026 pre_rerank_fusion)
-        for cid, score in list(aggregated_scores.items()):
+        for cid in aggregated_scores:
             chunk = self.chunk_map.get(cid)
             if not chunk:
                 continue
@@ -78,12 +66,11 @@ class VideoGroundingRAG:
         # 4. Rank Candidates
         sorted_chunks = sorted(aggregated_scores.items(), key=lambda x: x[1], reverse=True)
         top_candidates = []
-        for cid, agg_score in sorted_chunks[:5]:
+        for cid, agg_score in sorted_chunks[:4]:
             ch = self.chunk_map[cid]
             top_candidates.append({
                 **ch,
-                "rag_score": round(float(agg_score), 4),
-                "variant_hits": variant_hit_counts[cid]
+                "rag_score": round(float(agg_score), 4)
             })
 
         if not top_candidates:
@@ -104,29 +91,9 @@ class VideoGroundingRAG:
         grounded_start = primary_chunk["start"]
         grounded_end = primary_chunk["end"]
         grounded_text = primary_chunk["text"]
-        slide_title = primary_chunk.get("slide_title", "Nội dung bài giảng")
+        slide_title = primary_chunk.get("slide_title", "")
 
-        # Dynamically sync with enhanced keyframe metadata if available on disk
-        kf_url = primary_chunk.get("keyframe_url", "")
-        if kf_url and "/keyframes/" in kf_url:
-            parts = kf_url.strip("/").split("/")
-            if len(parts) >= 2:
-                vid_folder = parts[1]
-                meta_json_path = KEYFRAMES_DIR / vid_folder / "keyframes_metadata.json"
-                if meta_json_path.exists():
-                    try:
-                        with open(meta_json_path, "r", encoding="utf-8") as f:
-                            disk_kfs = json.load(f)
-                        matched_meta = next((k for k in disk_kfs if k.get("image_url") == kf_url or k.get("keyframe_id") == primary_chunk.get("keyframe_id")), None)
-                        if matched_meta:
-                            if matched_meta.get("slide_title"):
-                                slide_title = matched_meta["slide_title"]
-                            if matched_meta.get("ocr_keywords"):
-                                primary_chunk["ocr_keywords"] = matched_meta["ocr_keywords"]
-                    except Exception:
-                        pass
-
-        # Check if rank 2 is immediately adjacent to rank 1 (within 10s gap)
+        # Check if rank 2 is immediately adjacent to rank 1 (within 12s gap)
         if len(top_candidates) > 1:
             second_chunk = top_candidates[1]
             if abs(second_chunk["start"] - grounded_end) <= 12.0 or abs(second_chunk["end"] - grounded_start) <= 12.0:
@@ -161,9 +128,7 @@ class VideoGroundingRAG:
         conf_label = "Cao (High)" if confidence >= 0.8 else "Trung bình (Moderate)"
 
         answer_text = self._synthesize_answer(
-            query=query,
             intent=parsed["intent"],
-            grounded_text=grounded_text,
             start_str=seconds_to_timestamp(grounded_start),
             end_str=seconds_to_timestamp(grounded_end),
             slide_title=slide_title,
@@ -218,29 +183,23 @@ class VideoGroundingRAG:
             "latency_ms": elapsed_ms
         }
 
+    @staticmethod
     def _synthesize_answer(
-        self,
-        query: str,
         intent: str,
-        grounded_text: str,
         start_str: str,
         end_str: str,
         slide_title: str,
         sentences: List[str]
     ) -> str:
-        """
-        Synthesizes structured, precise grounded explanation answering user query.
-        """
-        core_summary = " ".join([s + "." for s in sentences[:3]])
-        
-        intro_phrases = {
-            "explanation": f"Tại phân đoạn **[{start_str} - {end_str}]** (*Slide: {slide_title}*), giảng viên giải thích chi tiết vấn đề này như sau:",
-            "definition": f"Khái niệm này được giảng viên định nghĩa và giải thích từ **[{start_str} - {end_str}]**:",
-            "comparison": f"Giảng viên thực hiện so sánh và phân tích sự khác biệt tại phân đoạn **[{start_str} - {end_str}]**:",
-            "timestamp_lookup": f"Nội dung bạn tìm kiếm nằm chính xác ở khoảng thời gian **[{start_str} - {end_str}]** (*{slide_title}*):",
-            "general_search": f"Tại thời điểm **[{start_str} - {end_str}]**, bài giảng đề cập đến vấn đề này:"
+        labels = {
+            "explanation": "Phần giải thích",
+            "definition": "Định nghĩa",
+            "comparison": "Phần so sánh",
+            "example": "Ví dụ",
         }
-
-        intro = intro_phrases.get(intent, intro_phrases["general_search"])
-        
-        return f"{intro}\n\n> {core_summary}\n\n*Bạn có thể bấm vào khung thời gian **[{start_str} - {end_str}]** bên dưới để trình phát tự động nhảy và phát đúng đoạn giảng này.*"
+        label = labels.get(intent, "Đoạn bài giảng liên quan")
+        heading = f"{label} **[{start_str} - {end_str}]**"
+        if slide_title:
+            heading += f" (*{slide_title}*)"
+        excerpt = " ".join(f"{sentence}." for sentence in sentences[:3])
+        return f"{heading}\n\n> {excerpt}" if excerpt else heading

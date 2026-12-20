@@ -1,11 +1,4 @@
 import re
-import json
-import sys
-from pathlib import Path
-
-# Ensure UTF-8 output
-sys.stdout.reconfigure(encoding="utf-8")
-
 # Common Vietnamese unaccented syllables
 VN_SYLLABLES = {
     "an", "anh", "ao", "ap", "at", "au", "ay",
@@ -58,34 +51,23 @@ def split_glued_syllables(word: str) -> list:
         return res
     return [word]
 
-def remove_accents(s: str) -> str:
-    s = re.sub(r"[àáảãạăắằẳẵặâấầẩẫậ]", "a", s)
-    s = re.sub(r"[ÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬ]", "A", s)
-    s = re.sub(r"[èéẻẽẹêếềểễệ]", "e", s)
-    s = re.sub(r"[ÈÉẺẼẸÊẾỀỂỄỆ]", "E", s)
-    s = re.sub(r"[ìíỉĩị]", "i", s)
-    s = re.sub(r"[ÌÍỈĨỊ]", "I", s)
-    s = re.sub(r"[òóỏõọôốồổỗộơớờởỡợ]", "o", s)
-    s = re.sub(r"[ÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢ]", "O", s)
-    s = re.sub(r"[ùúủũụưứừửữự]", "u", s)
-    s = re.sub(r"[ÙÚỦŨỤƯỨỪỬỮỰ]", "U", s)
-    s = re.sub(r"[ỳýỷỹỵ]", "y", s)
-    s = re.sub(r"[ỲÝỶỸỴ]", "Y", s)
-    s = re.sub(r"[đ]", "d", s)
-    s = re.sub(r"[Đ]", "D", s)
-    return s
 
-# Test segmentations
-test_words = [
-    "KYNANGCHONDUNGBIEUDO",
-    "Chuyende",
-    "Diali",
-    "Cocaugiatrisanxuatcongnghiep",
-    "Cuacanuocphantheothanhphankinhte",
-    "Cuacongnghiepchebienluongthuc"
-]
+def main():
+    # Test segmentations
+    test_words = [
+        "KYNANGCHONDUNGBIEUDO",
+        "Chuyende",
+        "Diali",
+        "Cocaugiatrisanxuatcongnghiep",
+        "Cuacanuocphantheothanhphankinhte",
+        "Cuacongnghiepchebienluongthuc"
+    ]
 
-print("--- Syllable Segmentation Test ---")
-for tw in test_words:
-    tokens = split_glued_syllables(tw)
-    print(f"{tw:32} -> {' '.join(tokens)}")
+    print("--- Syllable Segmentation Test ---")
+    for tw in test_words:
+        tokens = split_glued_syllables(tw)
+        print(f"{tw:32} -> {' '.join(tokens)}")
+
+
+if __name__ == "__main__":
+    main()

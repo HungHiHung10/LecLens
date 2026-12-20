@@ -2,7 +2,6 @@ import json
 import csv
 import io
 import time
-from pathlib import Path
 from typing import List, Dict, Optional
 from backend.config import ANNOTATIONS_DIR
 

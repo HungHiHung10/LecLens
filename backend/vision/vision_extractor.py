@@ -181,7 +181,7 @@ class VisionExtractor:
                 "image_url": f"/keyframes/{video_id}/{img_filename}",
                 "slide_title": slide_title,
                 "ocr_text": ocr_text,
-                "ocr_keywords": ", ".join(detected_keywords[:10]) if detected_keywords else "Slide Content"
+                "ocr_keywords": ", ".join(detected_keywords)
             }
             keyframes.append(kf_record)
 
@@ -213,45 +213,5 @@ class VisionExtractor:
                 break
         return matched_kf
 
-    def enrich_chunks_with_vision(self, chunks: List[Dict], keyframes: List[Dict]) -> List[Dict]:
-        """
-        Fuses slide keyframes and OCR text into each temporal chunk.
-        """
-        if not keyframes:
-            return chunks
 
-        enriched = []
-        for c in chunks:
-            item = dict(c)
-            # Find keyframe at midpoint of chunk
-            mid_sec = (c["start"] + c["end"]) / 2.0
-            kf = self.get_keyframe_for_timestamp(keyframes, mid_sec)
-
-            if kf:
-                item["keyframe_url"] = kf["image_url"]
-                item["keyframe_timestamp"] = kf["timestamp"]
-                item["keyframe_timestamp_str"] = kf["timestamp_str"]
-                
-                # If chunk didn't have an accurate slide title, use OCR title
-                if not item.get("slide_title") or item.get("slide_title") == "Nội Dung Bài Giảng":
-                    item["slide_title"] = kf["slide_title"]
-                
-                if not item.get("ocr_keywords") or item.get("ocr_keywords") == "Lecture Notes, Concept Discussion":
-                    item["ocr_keywords"] = kf["ocr_keywords"]
-
-                item["ocr_text"] = kf.get("ocr_text", "")
-                
-                # Augment semantic retrieval text with Slide OCR!
-                # This ensures queries for diagrams/equations/slide bullets match instantly
-                if item["ocr_text"]:
-                    item["semantic_metadata_text"] = (
-                        f"Slide: {item['slide_title']}. "
-                        f"Nội dung hình ảnh & OCR: {item['ocr_text']}. "
-                        f"Lời giảng viên: {item['text']}"
-                    )
-            enriched.append(item)
-
-        return enriched
-
-# Global singleton
 vision_extractor = VisionExtractor()

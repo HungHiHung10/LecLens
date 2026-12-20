@@ -26,17 +26,28 @@ def seconds_to_timestamp(seconds: float, format_style: str = "compact") -> str:
     - 'compact': mm:ss (e.g. 03:45) or hh:mm:ss if > 1 hour
     - 'srt': 00:03:45,000
     """
-    hrs = int(seconds // 3600)
-    mins = int((seconds % 3600) // 60)
-    secs = int(seconds % 60)
-    millis = int(round((seconds - int(seconds)) * 1000))
-
     if format_style == "srt":
-        return f"{hrs:02d}:{mins:02d}:{secs:02d},{millis:03d}"
-    
+        whole_seconds, millis = divmod(round(seconds * 1000), 1000)
+        hours, remainder = divmod(whole_seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+    hrs, remainder = divmod(int(seconds), 3600)
+    mins, secs = divmod(remainder, 60)
     if hrs > 0:
         return f"{hrs:02d}:{mins:02d}:{secs:02d}"
     return f"{mins:02d}:{secs:02d}"
+
+
+def format_srt(subtitles: List[Dict]) -> str:
+    """Serialize numeric cue times without truncating them to display timestamps."""
+    blocks = []
+    for index, cue in enumerate(subtitles, 1):
+        start = seconds_to_timestamp(cue["start"], "srt")
+        end = seconds_to_timestamp(cue["end"], "srt")
+        blocks.append(f"{index}\n{start} --> {end}\n{cue['text']}")
+    return "\n\n".join(blocks)
+
 
 def clean_subtitle_text(text: str) -> str:
     """

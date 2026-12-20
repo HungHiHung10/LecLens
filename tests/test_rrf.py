@@ -63,6 +63,25 @@ class TestReciprocalRankFusion(unittest.TestCase):
             with self.subTest(alpha=alpha), self.assertRaises(ValueError):
                 engine.search("term", alpha=alpha)
 
+    def test_disabled_branch_skips_query_scoring(self):
+        engine = self.make_engine([0.9, 0.2], [1.0, 2.0])
+        sparse = engine.search("term", alpha=0.0)
+        self.query_mock.assert_not_called()
+        self.assertEqual(sparse[0]["dense_score"], 0.0)
+
+        engine.bm25.get_scores.reset_mock()
+        dense = engine.search("term", alpha=1.0)
+        engine.bm25.get_scores.assert_not_called()
+        self.assertEqual(dense[0]["bm25_score"], 0.0)
+
+    def test_empty_token_corpus_can_still_use_dense_search(self):
+        chunks = self.make_engine([0.9], [0.0], texts=["a"]).chunks
+        with patch.object(embedder_manager, "embed_chunks", return_value=np.array([[0.9]])):
+            engine = LectureSearchEngine(chunks)
+        self.assertIsNone(engine.bm25)
+        self.assertEqual(engine.search("term", alpha=0.0), [])
+        self.assertEqual(engine.search("term")[0]["chunk_id"], "chunk_0")
+
     def test_missing_keyword_matches_do_not_add_arbitrary_ranks(self):
         engine = self.make_engine([0.2, 0.9, 0.5], [0.0, 0.0, 0.0])
         results = engine.search("unmatched", alpha=0.7)

@@ -1,7 +1,5 @@
 import hashlib
-import json
-from pathlib import Path
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict
 import numpy as np
 import torch
 from sentence_transformers import SentenceTransformer

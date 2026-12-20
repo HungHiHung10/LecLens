@@ -6,11 +6,12 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
 
 from backend.config import (
-    BASE_DIR, SAMPLES_DIR, UPLOADS_DIR, KEYFRAMES_DIR,
+    BASE_DIR, SAMPLES_DIR, UPLOADS_DIR,
     DEFAULT_WINDOW_SECONDS, DEFAULT_STRIDE_SECONDS, get_logger
 )
 from backend.schemas import LoadSampleRequest, YouTubeLoadRequest
 from backend.state import current_state, initialize_engine
+from backend.audio.subtitle_parser import format_srt
 from backend.audio import (
     parse_srt_or_vtt, seconds_to_timestamp,
     fetch_youtube_transcript, transcribe_local_video, extract_youtube_video_id,
@@ -20,6 +21,14 @@ from backend.audio import (
 logger = get_logger("media")
 router = APIRouter(tags=["Media & Video Ingestion"])
 
+
+def _detect_model_key(subtitles) -> str:
+    sample_str = " ".join(s["text"] for s in subtitles[:15]).lower()
+    vn_chars = "àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ"
+    is_vi = any(c in sample_str for c in vn_chars)
+    return "vietnamese-sbert" if is_vi else "all-MiniLM-L6-v2"
+
+
 @router.post("/api/load-sample")
 def load_sample(payload: LoadSampleRequest):
     """
@@ -28,14 +37,12 @@ def load_sample(payload: LoadSampleRequest):
     sample_key = payload.sample_key
     srt_path = SAMPLES_DIR / f"{sample_key}.srt"
     vid_path = None
-    title = sample_key
     if sample_key.startswith("custom_"):
         upload_srt = UPLOADS_DIR / f"{sample_key}.mp4.srt"
         upload_mp4 = UPLOADS_DIR / f"{sample_key}.mp4"
         if upload_srt.exists():
             srt_path = upload_srt
             vid_path = str(upload_mp4) if upload_mp4.exists() else None
-            title = "Bài giảng Địa lý - Ôn thi THPT (Thầy Trần Ngọc Anh)"
 
     if not srt_path.exists():
         raise HTTPException(status_code=404, detail="Sample lecture file not found.")
@@ -95,12 +102,8 @@ def load_youtube_video(req: YouTubeLoadRequest):
         vid_id = extract_youtube_video_id(req.url) or "youtube_lecture"
         title = f"YouTube ({vid_id})"
         
-        # Auto-detect language
-        sample_str = " ".join([s["text"] for s in subtitles[:15]]).lower()
-        vn_chars = "àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ"
-        is_vi = any(c in sample_str for c in vn_chars)
-        model_k = req.model_key or ("vietnamese-sbert" if is_vi else "all-MiniLM-L6-v2")
-        
+        model_k = req.model_key or _detect_model_key(subtitles)
+
         chunks = initialize_engine(
             subtitles=subtitles,
             window=DEFAULT_WINDOW_SECONDS,
@@ -109,7 +112,6 @@ def load_youtube_video(req: YouTubeLoadRequest):
             video_id=vid_id,
             title=title
         )
-        current_state["youtube_id"] = vid_id
         return {
             "success": True,
             "video_id": vid_id,
@@ -188,7 +190,7 @@ async def upload_files(
         elif video_path:
             effective_key = (groq_api_key or "").strip() or get_saved_groq_key()
             if effective_key:
-                logger.info("Nhận diện Groq API Key! Khởi chạy Groq Cloud LPU Whisper (5s)...")
+                logger.info("Nhận diện Groq API Key! Khởi chạy Groq Cloud Whisper...")
                 try:
                     subtitles = transcribe_with_groq(video_path, api_key=effective_key)
                 except Exception as groq_err:
@@ -200,10 +202,7 @@ async def upload_files(
 
             if subtitles:
                 try:
-                    srt_blocks = []
-                    for i, cue in enumerate(subtitles, 1):
-                        srt_blocks.append(f"{i}\n{cue['start_str']} --> {cue['end_str']}\n{cue['text']}")
-                    Path(f"{video_path}.srt").write_text("\n\n".join(srt_blocks), encoding="utf-8")
+                    Path(f"{video_path}.srt").write_text(format_srt(subtitles), encoding="utf-8")
                 except Exception as save_err:
                     print(f"[Upload] Cache srt warning: {save_err}")
         else:
@@ -212,11 +211,7 @@ async def upload_files(
     if not subtitles:
         raise HTTPException(status_code=400, detail="Không thể trích xuất phụ đề từ video. Vui lòng kiểm tra lại file.")
 
-    if not model_key:
-        sample_str = " ".join([s["text"] for s in subtitles[:15]]).lower()
-        vn_chars = "àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ"
-        is_vi = any(c in sample_str for c in vn_chars)
-        model_key = "vietnamese-sbert" if is_vi else "all-MiniLM-L6-v2"
+    model_key = model_key or _detect_model_key(subtitles)
 
     chunks = initialize_engine(
         subtitles=subtitles,

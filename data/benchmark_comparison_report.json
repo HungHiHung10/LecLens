@@ -1,68 +1,72 @@
 [
   {
     "name": "BM25 Only (Sparse)",
+    "fusion": "bm25",
+    "rrf_k": null,
+    "alpha": 0.0,
     "mIoU": 0.4142,
     "R1_03": 90.0,
     "R1_05": 23.33,
     "R3_03": 96.67,
     "R3_05": 26.67,
-    "avg_ms": 88.5,
-    "p50_ms": 92.01,
-    "p90_ms": 151.77
+    "avg_ms": 0.32,
+    "p50_ms": 0.31,
+    "p90_ms": 0.35
   },
   {
     "name": "Dense Only (MiniLM-L6-v2)",
+    "fusion": "dense",
+    "rrf_k": null,
+    "alpha": 1.0,
     "mIoU": 0.314,
     "R1_03": 70.0,
     "R1_05": 20.0,
     "R3_03": 90.0,
     "R3_05": 26.67,
-    "avg_ms": 23.18,
-    "p50_ms": 17.85,
-    "p90_ms": 20.51
+    "avg_ms": 13.46,
+    "p50_ms": 13.66,
+    "p90_ms": 15.07
   },
   {
     "name": "Dense Only (Vietnamese SBERT)",
+    "fusion": "dense",
+    "rrf_k": null,
+    "alpha": 1.0,
     "mIoU": 0.3276,
     "R1_03": 70.0,
     "R1_05": 20.0,
     "R3_03": 90.0,
     "R3_05": 26.67,
-    "avg_ms": 77.98,
-    "p50_ms": 74.28,
-    "p90_ms": 86.59
+    "avg_ms": 76.69,
+    "p50_ms": 75.4,
+    "p90_ms": 95.22
   },
   {
-    "name": "Hybrid Speech-Only (α=0.5)",
-    "mIoU": 0.4239,
-    "R1_03": 90.0,
-    "R1_05": 26.67,
-    "R3_03": 96.67,
-    "R3_05": 26.67,
-    "avg_ms": 79.34,
-    "p50_ms": 78.57,
-    "p90_ms": 123.99
-  },
-  {
-    "name": "Hybrid Speech-Only (α=0.7)",
-    "mIoU": 0.4234,
-    "R1_03": 90.0,
-    "R1_05": 26.67,
-    "R3_03": 96.67,
-    "R3_05": 26.67,
-    "avg_ms": 78.7,
-    "p50_ms": 75.13,
-    "p90_ms": 90.6
-  },
-  {
-    "name": "Multimodal Hybrid (Speech + Slide OCR, α=0.7)",
-    "mIoU": 0.3726,
-    "R1_03": 76.67,
+    "name": "Weighted RRF Speech-Only (α=0.5)",
+    "fusion": "weighted_rrf",
+    "rrf_k": 60,
+    "alpha": 0.5,
+    "mIoU": 0.3942,
+    "R1_03": 86.67,
     "R1_05": 23.33,
     "R3_03": 93.33,
     "R3_05": 26.67,
-    "avg_ms": 102.18,
-    "p50_ms": 71.58,
-    "p90_ms": 138.38
+    "avg_ms": 66.44,
+    "p50_ms": 65.42,
+    "p90_ms": 83.59
+  },
+  {
+    "name": "Weighted RRF Speech-Only (α=0.7)",
+    "fusion": "weighted_rrf",
+    "rrf_k": 60,
+    "alpha": 0.7,
+    "mIoU": 0.3379,
+    "R1_03": 73.33,
+    "R1_05": 20.0,
+    "R3_03": 93.33,
+    "R3_05": 26.67,
+    "avg_ms": 63.1,
+    "p50_ms": 59.88,
+    "p90_ms": 79.69
   }
 ]

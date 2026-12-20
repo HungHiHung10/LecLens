@@ -1,22 +1,8 @@
 import time
-from typing import List, Dict, Tuple
-import numpy as np
+from typing import List, Dict
 
-def compute_temporal_iou(pred_interval: Tuple[float, float], gt_interval: Tuple[float, float]) -> float:
-    """
-    Computes 1D temporal Intersection over Union (IoU) between prediction and ground truth.
-    """
-    p_s, p_e = pred_interval
-    g_s, g_e = gt_interval
+from backend.core.temporal import compute_temporal_iou
 
-    inter_start = max(p_s, g_s)
-    inter_end = min(p_e, g_e)
-    inter = max(0.0, inter_end - inter_start)
-
-    union = (p_e - p_s) + (g_e - g_s) - inter
-    if union <= 0.0:
-        return 0.0
-    return float(inter / union)
 
 def evaluate_grounding_dataset(
     search_engine,
@@ -32,8 +18,8 @@ def evaluate_grounding_dataset(
     - R@1 (IoU >= 0.5)
     - R@3 (IoU >= 0.3)
     - R@3 (IoU >= 0.5)
-    - average_latency_ms: Average query execution latency on CPU
-    - query_details: Individual breakdown for each query
+    - avg_latency_ms: Average query execution latency on CPU
+    - details: Individual breakdown for each query
     """
     if not benchmark_items:
         return {

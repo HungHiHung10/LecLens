@@ -1,11 +1,9 @@
 from pathlib import Path
-import os
 import logging
 import torch
 
 # Base directories
 BASE_DIR = Path(__file__).resolve().parent.parent
-BACKEND_DIR = BASE_DIR / "backend"
 FRONTEND_DIR = BASE_DIR / "frontend"
 DATA_DIR = BASE_DIR / "data"
 SAMPLES_DIR = DATA_DIR / "samples"
@@ -13,10 +11,9 @@ CACHE_DIR = DATA_DIR / "cache"
 ANNOTATIONS_DIR = DATA_DIR / "annotations"
 KEYFRAMES_DIR = DATA_DIR / "keyframes"
 UPLOADS_DIR = DATA_DIR / "uploads"
-VIDEOS_DIR = BASE_DIR / "videos"
 
 # Ensure all runtime directories exist
-for folder in [CACHE_DIR, ANNOTATIONS_DIR, SAMPLES_DIR, KEYFRAMES_DIR, UPLOADS_DIR, VIDEOS_DIR]:
+for folder in [CACHE_DIR, ANNOTATIONS_DIR, SAMPLES_DIR, KEYFRAMES_DIR, UPLOADS_DIR]:
     folder.mkdir(parents=True, exist_ok=True)
 
 # CPU Thread Optimization for Intel Core i5-1135G7 (4 Cores / 8 Threads)

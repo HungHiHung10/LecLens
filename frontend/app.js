@@ -7,7 +7,6 @@ const state = {
     totalDuration: 425.0,
     isPlaying: false,
     activeSegment: null, // {start, end}
-    subtitles: [],
     playerMode: 'virtual'
 };
 
@@ -226,7 +225,7 @@ function renderResults(data) {
                         <img src="${pg.keyframe_url}" alt="Slide Keyframe" class="keyframe-thumb" loading="lazy">
                         <div class="keyframe-caption">
                             <span class="material-symbols-outlined" style="font-size: 14px; vertical-align: middle;">image</span>
-                            <span>Keyframe @ ${pg.start_str || '00:00'}</span>
+                            <span>Keyframe @ ${pg.keyframe_timestamp_str || pg.start_str || '00:00'}</span>
                         </div>
                     </div>
                     ${keywords.length > 0 ? `
@@ -256,7 +255,6 @@ function renderResults(data) {
                                     <span class="material-symbols-outlined" style="font-size: 14px; vertical-align: middle; margin-right: 2px;">play_arrow</span>${a.start_str} - ${a.end_str}
                                 </span>
                                 <span style="font-size: 0.85rem; color: var(--text-main); font-weight: 500;">${a.slide_title || a.title || a.snippet || 'Đoạn bài giảng'}</span>
-                                <span style="font-size: 0.78rem; color: var(--text-muted); margin-left: auto;">(${Math.round((a.score || 0) * 100)}%)</span>
                             </div>
                         `).join('')}
                     </div>
@@ -279,7 +277,6 @@ function renderResults(data) {
                             <span class="res-title">
                                 <span class="material-symbols-outlined" style="font-size: 20px; vertical-align: middle; color: var(--primary-cyan); margin-right: 4px;">verified</span>${pg.slide_title || 'Phân đoạn trọng tâm'}
                             </span>
-                            <span style="font-size: 0.8rem; color: var(--text-muted); margin-left: 8px;">(Độ tin cậy: ${Math.round((pg.confidence || 0) * 100)}%)</span>
                         </div>
                         <button class="res-btn-play" onclick="playSegment(${pg.start || 0}, ${pg.end || 0})">
                             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">play_arrow</span>Phát Đoạn [${pg.start_str || '00:00'} - ${pg.end_str || '00:00'}] (${pg.duration || 0}s)
@@ -372,10 +369,6 @@ async function loadLecture() {
             if (elements.btnChangeVideo) elements.btnChangeVideo.style.display = 'none';
         }
 
-        const subResp = await fetch('/api/subtitles');
-        const subData = await subResp.json();
-        state.subtitles = subData.subtitles || [];
-
         updateTimeDisplay();
     } catch (e) {
         console.error('loadLecture error:', e);
@@ -390,7 +383,7 @@ async function uploadVideoFile(file) {
     if (!file) return;
     showStageLoading(
         'Đang xử lý & nhận dạng video bài giảng...',
-        'Hệ thống tự động sử dụng Groq Whisper Cloud (nhanh 300x) để chuyển giọng nói thành phụ đề...'
+        'Đang tạo phụ đề và phân tích slide...'
     );
 
     const fd = new FormData();
@@ -569,7 +562,7 @@ function initEvents() {
             });
             const res = await resp.json();
             if (res.success) {
-                alert('Đã lưu và kích hoạt Groq API Key thành công! Tốc độ trích xuất đạt ~300x.');
+                alert('Đã lưu và kích hoạt Groq API Key thành công!');
                 if (elements.inputModalGroqKey) elements.inputModalGroqKey.value = '';
                 if (elements.groqModal) elements.groqModal.style.display = 'none';
                 await refreshGroqStatus();
